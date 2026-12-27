@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
+from app import config
 from app.archive import sweep_expired_shopping_items
 from app.db import Database
 from app.events import broker
@@ -94,12 +95,25 @@ async def stream_events(
     request: Request,
     session: SessionContext = Depends(get_current_session),
 ):
+    if config.IS_SERVERLESS:
+        async def poll_mode_generator():
+            yield 'event: connected\ndata: {"ok": true, "mode": "poll"}\n\n'
+
+        return StreamingResponse(
+            poll_mode_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     group_id = session.group_id
     queue = broker.subscribe(group_id)
 
     async def event_generator():
         try:
-            yield "event: connected\ndata: {\"ok\": true}\n\n"
+            yield 'event: connected\ndata: {"ok": true, "mode": "sse"}\n\n'
             while True:
                 if await request.is_disconnected():
                     break

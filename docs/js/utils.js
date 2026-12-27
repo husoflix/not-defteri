@@ -123,6 +123,19 @@ window.Utils = (() => {
     return `${MONTHS_TR[(m || 1) - 1]} ${y}`;
   }
 
+  function formatDayHeading(dateStr) {
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || "";
+    const [y, m, d] = dateStr.split("-").map(Number);
+    const label = `${d} ${MONTHS_TR[(m || 1) - 1]} ${y}`;
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const yestStr = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, "0")}-${String(yest.getDate()).padStart(2, "0")}`;
+    if (dateStr === todayStr) return `Bugün · ${label}`;
+    if (dateStr === yestStr) return `Dün · ${label}`;
+    return label;
+  }
+
   function avatarHtml(name, color, size = "sm") {
     const bg = color || "#48A6B8";
     return `<span class="avatar ${size}" style="background:${esc(bg)}">${esc(initials(name))}</span>`;
@@ -168,6 +181,7 @@ window.Utils = (() => {
     formatShortDate,
     formatRemainingHours,
     monthLabel,
+    formatDayHeading,
     avatarHtml,
     renderIcons,
     showToast,

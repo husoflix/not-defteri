@@ -254,6 +254,10 @@ window.Modals = (() => {
             </div>
           </div>
           <div id="pf-split-preview" class="split-preview"></div>
+          <label style="display:flex; align-items:flex-start; gap:10px; font-size:13.5px; color:var(--text-secondary); cursor:pointer; background:var(--bg-main); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 12px;">
+            <input id="pf-merge-same-day" type="checkbox" checked style="width:18px; height:18px; margin-top:2px; accent-color:var(--accent-primary); flex-shrink:0;" />
+            <span>Aynı gün aynı kişi tarafından yapılan hesap varsa <strong>tek günlük hesapta topla</strong></span>
+          </label>
           <div class="form-group">
             <label class="form-label" for="pf-notes">Not (isteğe bağlı)</label>
             <input id="pf-notes" class="input" type="text" maxlength="500" placeholder="Market adı veya açıklama" />
@@ -270,6 +274,7 @@ window.Modals = (() => {
         const dateEl = s.querySelector("#pf-date");
         const payerEl = s.querySelector("#pf-payer");
         const notesEl = s.querySelector("#pf-notes");
+        const mergeEl = s.querySelector("#pf-merge-same-day");
         const previewEl = s.querySelector("#pf-split-preview");
         const saveBtn = s.querySelector("#pf-save-btn");
         const form = s.querySelector("#purchase-form");
@@ -362,7 +367,7 @@ window.Modals = (() => {
 
           saveBtn.disabled = true;
           try {
-            await window.API.post("/api/purchases", {
+            const res = await window.API.post("/api/purchases", {
               title,
               total_tl: totalEl.value.trim(),
               paid_by: paidById,
@@ -371,8 +376,14 @@ window.Modals = (() => {
               item_prices: itemPrices,
               notes: notesEl.value.trim() || null,
               purchased_at: dateEl.value || null,
+              merge_same_day: mergeEl ? mergeEl.checked : true,
             });
-            showToast("Alışveriş ve kişi başı borçlar kaydedildi.", "success");
+            showToast(
+              res.merged
+                ? `Bugünkü hesaba eklendi (Yeni toplam: ${formatTL(res.total_kurus)}).`
+                : "Alışveriş ve kişi başı borçlar kaydedildi.",
+              "success"
+            );
             close();
             if (onSaved) await onSaved();
           } catch (err) {
@@ -673,6 +684,237 @@ window.Modals = (() => {
     });
   }
 
+  function editPurchaseForm({ purchase, members = [], onSaved }) {
+    const memberPool = members.filter((m) => Number(m.is_active) === 1 || purchase.participants.some((pp) => pp.user_id === m.id) || m.id === purchase.paid_by);
+    const dateStr = String(purchase.purchased_at || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
+    const selectedParticipants = new Set((purchase.participants || []).map((pp) => pp.user_id));
+    let paidById = purchase.paid_by;
+
+    open({
+      title: "Alışverişi Düzenle",
+      bodyHtml: `
+        <form id="edit-purchase-form" class="form-stack">
+          <div class="form-group">
+            <label class="form-label" for="ep-title">Başlık *</label>
+            <input id="ep-title" class="input" type="text" maxlength="120" value="${esc(purchase.title)}" required />
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="form-label" for="ep-total">Toplam Tutar (TL) *</label>
+              <input id="ep-total" class="input money" type="text" inputmode="decimal" value="${esc(kurusToInput(purchase.total_kurus))}" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ep-date">Tarih</label>
+              <input id="ep-date" class="input" type="date" value="${esc(dateStr)}" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="ep-payer">Ödemeyi Yapan Kişi</label>
+            <select id="ep-payer" class="select">
+              ${memberPool.map((m) => `<option value="${esc(m.id)}" ${m.id === paidById ? "selected" : ""}>${esc(m.name)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Katılımcılar</label>
+            <div class="participant-checks">
+              ${memberPool.map((m) => `
+                <button type="button" class="participant-toggle ${selectedParticipants.has(m.id) ? "selected" : ""}" data-uid="${esc(m.id)}">
+                  ${avatarHtml(m.name, m.avatar_color, "xs")}
+                  <span class="truncate">${esc(m.name)}</span>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+          <div id="ep-split-preview" class="split-preview"></div>
+          <div class="form-group">
+            <label class="form-label" for="ep-notes">Not</label>
+            <input id="ep-notes" class="input" type="text" maxlength="500" value="${esc(purchase.notes || "")}" />
+          </div>
+        </form>
+      `,
+      footerHtml: `
+        <button type="button" class="btn btn-secondary" data-modal-close>Vazgeç</button>
+        <button type="button" class="btn btn-primary" id="ep-save-btn">Güncelle</button>
+      `,
+      onMount(s) {
+        const titleEl = s.querySelector("#ep-title");
+        const totalEl = s.querySelector("#ep-total");
+        const dateEl = s.querySelector("#ep-date");
+        const payerEl = s.querySelector("#ep-payer");
+        const notesEl = s.querySelector("#ep-notes");
+        const previewEl = s.querySelector("#ep-split-preview");
+        const saveBtn = s.querySelector("#ep-save-btn");
+        const form = s.querySelector("#edit-purchase-form");
+        const memberById = Object.fromEntries(memberPool.map((m) => [m.id, m]));
+
+        const updatePreview = () => {
+          const totalKurus = parseTLToKurus(totalEl.value);
+          const pIds = [...selectedParticipants];
+          if (!Number.isFinite(totalKurus) || totalKurus <= 0 || pIds.length === 0) {
+            previewEl.innerHTML = `<div class="muted" style="font-size:13px;">Geçerli tutar ve en az 1 kişi seç.</div>`;
+            return;
+          }
+          const shares = splitKurusPreview(totalKurus, pIds, paidById);
+          const payerName = (memberById[paidById] && memberById[paidById].name) || "—";
+          previewEl.innerHTML = `
+            <div style="font-size:12px; color:var(--accent-secondary); font-weight:700; margin-bottom:2px;">
+              Güncel Bölüşüm (${pIds.length} kişi)
+            </div>
+            ${shares.map((sh) => {
+              const m = memberById[sh.user_id];
+              const isPayer = sh.user_id === paidById;
+              return `
+                <div class="split-preview-row">
+                  <span>${esc(m ? m.name : "?")} ${isPayer ? `<span class="muted">(ödedi)</span>` : `<span class="muted">→ ${esc(payerName)}</span>`}</span>
+                  <strong class="money">${formatTL(sh.share_kurus)}</strong>
+                </div>
+              `;
+            }).join("")}
+          `;
+        };
+
+        s.querySelectorAll(".participant-toggle").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const uid = btn.dataset.uid;
+            if (selectedParticipants.has(uid)) {
+              if (selectedParticipants.size === 1) {
+                showToast("En az bir katılımcı seçili olmalı.", "info");
+                return;
+              }
+              selectedParticipants.delete(uid);
+              btn.classList.remove("selected");
+            } else {
+              selectedParticipants.add(uid);
+              btn.classList.add("selected");
+            }
+            updatePreview();
+          });
+        });
+
+        payerEl.addEventListener("change", () => {
+          paidById = payerEl.value;
+          updatePreview();
+        });
+        totalEl.addEventListener("input", updatePreview);
+        updatePreview();
+
+        const save = async () => {
+          const title = titleEl.value.trim();
+          if (!title) { showToast("Başlık boş olamaz.", "error"); return; }
+          const totalKurus = parseTLToKurus(totalEl.value);
+          if (!Number.isFinite(totalKurus) || totalKurus <= 0) {
+            showToast("Geçerli bir toplam tutar gir.", "error");
+            return;
+          }
+          saveBtn.disabled = true;
+          try {
+            await window.API.patch(`/api/purchases/${purchase.id}`, {
+              title,
+              total_tl: totalEl.value.trim(),
+              paid_by: paidById,
+              participant_ids: [...selectedParticipants],
+              notes: notesEl.value.trim(),
+              purchased_at: dateEl.value || null,
+            });
+            showToast("Alışveriş ve borçlar güncellendi.", "success");
+            close();
+            if (onSaved) await onSaved();
+          } catch (err) {
+            showToast(err.message, "error");
+            saveBtn.disabled = false;
+          }
+        };
+        saveBtn.addEventListener("click", save);
+        form.addEventListener("submit", (e) => { e.preventDefault(); save(); });
+      },
+    });
+  }
+
+  function editPurchaseItemForm({ purchase, item, onSaved }) {
+    open({
+      title: "Ürünü Düzenle",
+      bodyHtml: `
+        <form id="edit-pitem-form" class="form-stack">
+          <div class="form-group">
+            <label class="form-label" for="epi-name">Ürün Adı *</label>
+            <input id="epi-name" class="input" type="text" maxlength="120" value="${esc(item.name)}" required />
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="form-label" for="epi-qty">Miktar</label>
+              <input id="epi-qty" class="input" type="text" maxlength="60" placeholder="Örn: 2 lt" value="${esc(item.quantity || "")}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="epi-price">Fiyat (TL)</label>
+              <input id="epi-price" class="input money" type="text" inputmode="decimal" placeholder="Örn: 120" value="${item.price_kurus !== null && item.price_kurus !== undefined ? esc(kurusToInput(item.price_kurus)) : ""}" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="epi-desc">Açıklama</label>
+            <input id="epi-desc" class="input" type="text" maxlength="300" placeholder="İsteğe bağlı" value="${esc(item.description || "")}" />
+          </div>
+          <label style="display:flex; align-items:flex-start; gap:10px; font-size:13.5px; color:var(--text-secondary); cursor:pointer;">
+            <input id="epi-adjust" type="checkbox" checked style="width:18px; height:18px; margin-top:2px; accent-color:var(--accent-primary); flex-shrink:0;" />
+            <span>Fiyat değişikliğini alışveriş toplamına ve borçlara otomatik yansıt</span>
+          </label>
+        </form>
+      `,
+      footerHtml: `
+        <button type="button" class="btn btn-danger btn-sm" id="epi-delete-btn" style="margin-right:auto;">Kaldır</button>
+        <button type="button" class="btn btn-secondary" data-modal-close>Vazgeç</button>
+        <button type="button" class="btn btn-primary" id="epi-save-btn">Kaydet</button>
+      `,
+      onMount(s) {
+        const nameEl = s.querySelector("#epi-name");
+        const qtyEl = s.querySelector("#epi-qty");
+        const priceEl = s.querySelector("#epi-price");
+        const descEl = s.querySelector("#epi-desc");
+        const adjustEl = s.querySelector("#epi-adjust");
+        const saveBtn = s.querySelector("#epi-save-btn");
+        const delBtn = s.querySelector("#epi-delete-btn");
+        const form = s.querySelector("#edit-pitem-form");
+        setTimeout(() => nameEl.focus(), 60);
+
+        const save = async () => {
+          const name = nameEl.value.trim();
+          if (!name) { showToast("Ürün adı boş olamaz.", "error"); return; }
+          saveBtn.disabled = true;
+          try {
+            await window.API.patch(`/api/purchases/${purchase.id}/items/${item.id}`, {
+              name,
+              quantity: qtyEl.value.trim(),
+              description: descEl.value.trim(),
+              price_tl: priceEl.value.trim() || null,
+              adjust_purchase_total: adjustEl.checked,
+            });
+            showToast("Ürün güncellendi.", "success");
+            close();
+            if (onSaved) await onSaved();
+          } catch (err) {
+            showToast(err.message, "error");
+            saveBtn.disabled = false;
+          }
+        };
+        saveBtn.addEventListener("click", save);
+        form.addEventListener("submit", (e) => { e.preventDefault(); save(); });
+
+        delBtn.addEventListener("click", async () => {
+          delBtn.disabled = true;
+          try {
+            const adjustParam = adjustEl.checked ? "true" : "false";
+            await window.API.del(`/api/purchases/${purchase.id}/items/${item.id}?adjust_total=${adjustParam}`);
+            showToast("Ürün alışverişten kaldırıldı.", "success");
+            close();
+            if (onSaved) await onSaved();
+          } catch (err) {
+            showToast(err.message, "error");
+            delBtn.disabled = false;
+          }
+        });
+      },
+    });
+  }
+
   return {
     open,
     close,
@@ -680,6 +922,8 @@ window.Modals = (() => {
     promptPin,
     shoppingItemForm,
     purchaseForm,
+    editPurchaseForm,
+    editPurchaseItemForm,
     paymentForm,
     noteForm,
     memberForm,

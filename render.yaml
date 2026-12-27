@@ -15,3 +15,5 @@ services:
         sync: false
       - key: APP_SECRET_KEY
         generateValue: true
+      - key: CORS_ORIGINS
+        value: "https://not-defteri-zeta.vercel.app,https://husoflix.github.io,http://127.0.0.1:8000,http://localhost:8000"

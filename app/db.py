@@ -13,6 +13,10 @@ class DatabaseError(RuntimeError):
     """Raised when a database query or transaction fails."""
 
 
+class DatabaseConfigError(DatabaseError):
+    """Raised when required database configuration is missing in production."""
+
+
 def _encode_hrana_arg(value: Any) -> dict[str, Any]:
     if value is None:
         return {"type": "null"}
@@ -52,6 +56,11 @@ def _to_hrana_http_url(raw_url: str) -> str:
 
 
 class Database(ABC):
+    @property
+    @abstractmethod
+    def db_mode(self) -> str:
+        """Return database backend identifier (e.g. 'turso', 'sqlite_memory')."""
+
     @abstractmethod
     async def execute(self, sql: str, params: Sequence[Any] = ()) -> int:
         """Execute a single SQL statement and return affected row count."""
@@ -63,6 +72,10 @@ class Database(ABC):
     @abstractmethod
     async def fetchall(self, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
         """Execute a query and return all rows as a list of dicts."""
+
+    @abstractmethod
+    async def execute_batch(self, statements: Sequence[str]) -> None:
+        """Execute multiple DDL/SQL statements in a single batch/pipeline."""
 
     @abstractmethod
     async def execute_tx(self, statements: Sequence[tuple[str, Sequence[Any]]]) -> None:
@@ -79,20 +92,49 @@ class TursoHTTPDatabase(Database):
     def __init__(self, database_url: str, auth_token: str) -> None:
         self.pipeline_url = _to_hrana_http_url(database_url)
         self.auth_token = auth_token
-        self._client = httpx.AsyncClient(
-            timeout=20.0,
-            headers={
-                "Authorization": f"Bearer {auth_token}",
-                "Content-Type": "application/json",
-            },
-        )
+        self._client: httpx.AsyncClient | None = None
+        self._client_loop: asyncio.AbstractEventLoop | None = None
 
-    async def _run_pipeline(self, requests: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        try:
-            resp = await self._client.post(self.pipeline_url, json={"requests": requests})
-        except httpx.HTTPError as exc:
-            raise DatabaseError(f"Turso HTTP request failed: {exc}") from exc
+    @property
+    def db_mode(self) -> str:
+        return "turso"
 
+    def _get_client(self) -> httpx.AsyncClient:
+        loop = asyncio.get_running_loop()
+        if self._client is None or self._client.is_closed or self._client_loop is not loop:
+            self._client = httpx.AsyncClient(
+                timeout=20.0,
+                headers={
+                    "Authorization": f"Bearer {self.auth_token}",
+                    "Content-Type": "application/json",
+                },
+            )
+            self._client_loop = loop
+        return self._client
+
+    async def _run_pipeline(
+        self,
+        requests: list[dict[str, Any]],
+        *,
+        retry_on_transport: bool = False,
+    ) -> list[dict[str, Any]]:
+        attempts = 2 if retry_on_transport else 1
+        resp: httpx.Response | None = None
+        for attempt in range(attempts):
+            try:
+                client = self._get_client()
+                resp = await client.post(self.pipeline_url, json={"requests": requests})
+                break
+            except httpx.TransportError as exc:
+                if attempt + 1 < attempts:
+                    self._client = None
+                    self._client_loop = None
+                    continue
+                raise DatabaseError(f"Turso HTTP request failed: {exc}") from exc
+            except httpx.HTTPError as exc:
+                raise DatabaseError(f"Turso HTTP request failed: {exc}") from exc
+
+        assert resp is not None
         if resp.status_code >= 400:
             raise DatabaseError(f"Turso HTTP error {resp.status_code}: {resp.text[:300]}")
 
@@ -148,8 +190,16 @@ class TursoHTTPDatabase(Database):
             {"type": "execute", "stmt": self._build_stmt(sql, params)},
             {"type": "close"},
         ]
-        results = await self._run_pipeline(reqs)
+        results = await self._run_pipeline(reqs, retry_on_transport=True)
         return self._rows_from_result(results[0])
+
+    async def execute_batch(self, statements: Sequence[str]) -> None:
+        cleaned = [s.strip() for s in statements if s and s.strip()]
+        if not cleaned:
+            return
+        reqs: list[dict[str, Any]] = [{"type": "execute", "stmt": {"sql": sql}} for sql in cleaned]
+        reqs.append({"type": "close"})
+        await self._run_pipeline(reqs)
 
     async def execute_tx(self, statements: Sequence[tuple[str, Sequence[Any]]]) -> None:
         if not statements:
@@ -164,7 +214,15 @@ class TursoHTTPDatabase(Database):
         await self._run_pipeline(reqs)
 
     async def close(self) -> None:
-        await self._client.aclose()
+        if self._client is not None and not self._client.is_closed:
+            try:
+                loop = asyncio.get_running_loop()
+                if self._client_loop is loop:
+                    await self._client.aclose()
+            except RuntimeError:
+                pass
+        self._client = None
+        self._client_loop = None
 
 
 class LocalSQLiteDatabase(Database):
@@ -178,6 +236,10 @@ class LocalSQLiteDatabase(Database):
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._lock = asyncio.Lock()
+
+    @property
+    def db_mode(self) -> str:
+        return "sqlite_memory" if self.path == ":memory:" else "sqlite_file"
 
     async def execute(self, sql: str, params: Sequence[Any] = ()) -> int:
         async with self._lock:
@@ -203,6 +265,20 @@ class LocalSQLiteDatabase(Database):
                 return await asyncio.to_thread(_run)
             except sqlite3.Error as exc:
                 raise DatabaseError(f"SQLite error: {exc}") from exc
+
+    async def execute_batch(self, statements: Sequence[str]) -> None:
+        cleaned = [s.strip() for s in statements if s and s.strip()]
+        if not cleaned:
+            return
+        async with self._lock:
+            def _run() -> None:
+                for sql in cleaned:
+                    self._conn.execute(sql)
+                self._conn.commit()
+            try:
+                await asyncio.to_thread(_run)
+            except sqlite3.Error as exc:
+                raise DatabaseError(f"SQLite batch error: {exc}") from exc
 
     async def execute_tx(self, statements: Sequence[tuple[str, Sequence[Any]]]) -> None:
         if not statements:
@@ -233,9 +309,22 @@ class LocalSQLiteDatabase(Database):
 def create_database(url: str | None = None, auth_token: str | None = None) -> Database:
     db_url = (url if url is not None else config.TURSO_DATABASE_URL).strip()
     token = (auth_token if auth_token is not None else config.TURSO_AUTH_TOKEN).strip()
+    if url is None and config.IS_PRODUCTION and not config.ALLOW_EPHEMERAL_DB:
+        if (
+            not db_url
+            or not (
+                db_url.startswith("libsql://")
+                or db_url.startswith("https://")
+                or db_url.startswith("http://")
+            )
+            or not token
+        ):
+            raise DatabaseConfigError(
+                "TURSO_DATABASE_URL ve TURSO_AUTH_TOKEN ortam değişkenleri sunucuda tanımlı olmalıdır."
+            )
     if db_url.startswith("libsql://") or db_url.startswith("https://") or db_url.startswith("http://"):
         if not token:
-            raise ValueError("TURSO_AUTH_TOKEN is required for Turso HTTP connection")
+            raise DatabaseConfigError("TURSO_AUTH_TOKEN is required for Turso HTTP connection")
         return TursoHTTPDatabase(db_url, token)
     if db_url in ("", ":memory:") or db_url.startswith("file:"):
         return LocalSQLiteDatabase(db_url or ":memory:")

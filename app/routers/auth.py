@@ -12,10 +12,11 @@ from app.security import (
     SessionContext,
     clear_session_cookie,
     create_session,
-    extract_raw_token,
+    extract_candidate_tokens,
     get_current_session,
     hash_pin,
     hash_session_token,
+    is_https_request,
     set_session_cookie,
     validate_pin,
     verify_pin,
@@ -150,7 +151,7 @@ async def login(payload: LoginRequest, request: Request, response: Response):
             )
 
     raw_token, _ = await create_session(db, row["id"], row["group_id"])
-    set_session_cookie(response, raw_token)
+    set_session_cookie(response, raw_token, is_https=is_https_request(request))
     return {
         "user": {
             "id": row["id"],
@@ -171,10 +172,9 @@ async def login(payload: LoginRequest, request: Request, response: Response):
 @router.post("/logout")
 async def logout(request: Request, response: Response):
     db: Database = request.app.state.db
-    raw_token = extract_raw_token(request)
-    if raw_token:
+    for raw_token in extract_candidate_tokens(request):
         await db.execute("DELETE FROM sessions WHERE token_hash = ?", (hash_session_token(raw_token),))
-    clear_session_cookie(response)
+    clear_session_cookie(response, is_https=is_https_request(request))
     return {"ok": True}
 
 
@@ -251,7 +251,7 @@ async def create_group(payload: CreateGroupRequest, request: Request, response: 
     await db.execute_tx(tx)
     assert first_user is not None
     raw_token, _ = await create_session(db, first_user["id"], group_id)
-    set_session_cookie(response, raw_token)
+    set_session_cookie(response, raw_token, is_https=is_https_request(request))
     return {
         "user": first_user,
         "group": {"id": group_id, "name": group_name, "invite_code": invite_code},
@@ -296,7 +296,7 @@ async def join_group(payload: JoinGroupRequest, request: Request, response: Resp
     )
 
     raw_token, _ = await create_session(db, uid, group["id"])
-    set_session_cookie(response, raw_token)
+    set_session_cookie(response, raw_token, is_https=is_https_request(request))
     broker.publish(group["id"], "members_updated", {"joined_user": name})
     return {
         "user": {"id": uid, "name": name, "avatar_color": color, "role": "member", "has_pin": False},

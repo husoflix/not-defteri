@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from app.db import Database
+from app.db import Database, DatabaseError
 
 
 def utc_now_iso() -> str:
@@ -182,8 +182,7 @@ DEFAULT_MEMBERS = [
 
 
 async def init_schema(db: Database) -> None:
-    for stmt in SCHEMA_STATEMENTS:
-        await db.execute(stmt.strip())
+    await db.execute_batch([stmt.strip() for stmt in SCHEMA_STATEMENTS])
 
 
 async def seed_default_group(db: Database) -> str:
@@ -223,5 +222,11 @@ async def seed_default_group(db: Database) -> str:
             )
         )
 
-    await db.execute_tx(tx)
+    try:
+        await db.execute_tx(tx)
+    except DatabaseError:
+        existing = await db.fetchone("SELECT id FROM groups WHERE is_default = 1 LIMIT 1")
+        if existing:
+            return existing["id"]
+        raise
     return group_id

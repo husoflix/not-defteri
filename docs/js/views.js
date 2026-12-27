@@ -6,6 +6,7 @@ window.Views = (() => {
     formatShortDate,
     formatRemainingHours,
     monthLabel,
+    formatDayHeading,
     MONTHS_TR,
     avatarHtml,
     renderIcons,
@@ -27,7 +28,7 @@ window.Views = (() => {
     `;
   }
 
-  function purchaseCardHtml(p, { showDelete = true } = {}) {
+  function purchaseCardHtml(p, { showDelete = true, showItemEdit = true } = {}) {
     const itemRows = (p.items || []).map((it) => `
       <div class="purchase-item-row">
         <div style="min-width:0; flex:1;">
@@ -35,7 +36,14 @@ window.Views = (() => {
           ${it.quantity ? `<span class="muted"> · ${esc(it.quantity)}</span>` : ""}
           ${it.description ? `<div class="muted" style="font-size:12px;">${esc(it.description)}</div>` : ""}
         </div>
-        ${it.price_kurus !== null && it.price_kurus !== undefined ? `<span class="money text-secondary">${formatTL(it.price_kurus)}</span>` : ""}
+        <div class="purchase-item-right">
+          ${it.price_kurus !== null && it.price_kurus !== undefined ? `<span class="money text-secondary">${formatTL(it.price_kurus)}</span>` : ""}
+          ${showItemEdit ? `
+            <button type="button" class="item-edge-edit" data-edit-pitem="${esc(it.id)}" data-purchase-id="${esc(p.id)}" aria-label="Ürünü düzenle" title="Ürünü düzenle">
+              <i data-lucide="pencil"></i>
+            </button>
+          ` : ""}
+        </div>
       </div>
     `).join("");
 
@@ -71,13 +79,52 @@ window.Views = (() => {
             ${p.participant_count} kişi · Kişi başı ort. <strong class="money text-secondary">${formatTL(p.per_person_approx_kurus)}</strong>
           </span>
           ${showDelete ? `
-            <button type="button" class="btn btn-danger btn-sm" data-delete-purchase="${esc(p.id)}" data-title="${esc(p.title)}">
-              <i data-lucide="trash-2"></i>
-              <span>Sil</span>
-            </button>
+            <div class="purchase-foot-actions">
+              <button type="button" class="btn btn-secondary btn-sm" data-edit-purchase="${esc(p.id)}" aria-label="Alışverişi düzenle">
+                <i data-lucide="pencil"></i>
+                <span>Düzenle</span>
+              </button>
+              <button type="button" class="btn btn-danger btn-sm" data-delete-purchase="${esc(p.id)}" data-title="${esc(p.title)}">
+                <i data-lucide="trash-2"></i>
+                <span>Sil</span>
+              </button>
+            </div>
           ` : ""}
         </div>
       </article>
+    `;
+  }
+
+  function renderDailyPurchaseGroups(dailyGroups, { showDelete = true, showItemEdit = true } = {}) {
+    if (!dailyGroups || !dailyGroups.length) return "";
+    return `
+      <div class="day-groups">
+        ${dailyGroups.map((g) => `
+          <section class="day-group">
+            <div class="day-group-header">
+              <div class="day-group-left">
+                <i data-lucide="calendar-days" style="width:16px;height:16px;color:var(--accent-secondary);flex-shrink:0;"></i>
+                <div>
+                  <div class="day-group-title">${esc(formatDayHeading(g.date))}</div>
+                  <div class="day-group-meta">${g.purchase_count} hesap${g.item_count ? ` · ${g.item_count} ürün` : ""}</div>
+                </div>
+              </div>
+              <div class="day-group-right">
+                ${g.can_merge ? `
+                  <button type="button" class="btn btn-secondary btn-sm" data-merge-day="${esc(g.date)}" title="Aynı günkü hesapları tek hesapta topla">
+                    <i data-lucide="merge"></i>
+                    <span>Topla</span>
+                  </button>
+                ` : ""}
+                <span class="day-total-pill">Toplam: ${formatTL(g.total_kurus)}</span>
+              </div>
+            </div>
+            <div class="purchase-list">
+              ${(g.purchases || []).map((p) => purchaseCardHtml(p, { showDelete, showItemEdit })).join("")}
+            </div>
+          </section>
+        `).join("")}
+      </div>
     `;
   }
 
@@ -500,7 +547,7 @@ window.Views = (() => {
       </div>
 
       ${data.purchases.length
-        ? `<div class="purchase-list">${data.purchases.map((p) => purchaseCardHtml(p, { showDelete: true })).join("")}</div>`
+        ? renderDailyPurchaseGroups(data.daily_groups, { showDelete: true, showItemEdit: true })
         : renderEmpty("package-check", "Bu dönemde alışveriş kaydı yok", "Seçili ayda tamamlanmış bir market alışverişi veya harcama bulunmuyor.")}
     `;
     renderIcons();
@@ -524,10 +571,59 @@ window.Views = (() => {
         onSaved: () => ctx.refresh(),
       });
     };
-    bindDeletePurchases(container, ctx);
+    bindPurchaseActions(container, ctx, data.purchases);
   }
 
-  function bindDeletePurchases(container, ctx) {
+  function bindPurchaseActions(container, ctx, purchasesList = []) {
+    const byId = Object.fromEntries(purchasesList.map((p) => [p.id, p]));
+
+    container.querySelectorAll("[data-merge-day]").forEach((btn) => {
+      btn.onclick = async () => {
+        const dayStr = btn.dataset.mergeDay;
+        btn.disabled = true;
+        try {
+          const res = await window.API.post("/api/purchases/merge-day", { date: dayStr });
+          showToast(
+            res.merged_purchases > 0
+              ? `Günlük ${res.merged_purchases + res.merged_groups} hesap tek hesapta toplandı.`
+              : "Bu günde birleştirilecek aynı kişili hesap bulunamadı.",
+            "success"
+          );
+          await ctx.refresh();
+        } catch (err) {
+          showToast(err.message, "error");
+          btn.disabled = false;
+        }
+      };
+    });
+
+    container.querySelectorAll("[data-edit-purchase]").forEach((btn) => {
+      btn.onclick = async () => {
+        const purchase = byId[btn.dataset.editPurchase];
+        if (!purchase) return;
+        await ctx.ensureMembers();
+        window.Modals.editPurchaseForm({
+          purchase,
+          members: ctx.state.members,
+          onSaved: () => ctx.refresh(),
+        });
+      };
+    });
+
+    container.querySelectorAll("[data-edit-pitem]").forEach((btn) => {
+      btn.onclick = () => {
+        const purchase = byId[btn.dataset.purchaseId];
+        if (!purchase) return;
+        const item = (purchase.items || []).find((it) => it.id === btn.dataset.editPitem);
+        if (!item) return;
+        window.Modals.editPurchaseItemForm({
+          purchase,
+          item,
+          onSaved: () => ctx.refresh(),
+        });
+      };
+    });
+
     container.querySelectorAll("[data-delete-purchase]").forEach((btn) => {
       btn.onclick = () => window.Modals.confirm({
         title: "Alışveriş Kaydını Sil",
@@ -731,7 +827,7 @@ window.Views = (() => {
       </div>
 
       ${data.purchases.length
-        ? `<div class="purchase-list">${data.purchases.map((p) => purchaseCardHtml(p, { showDelete: true })).join("")}</div>`
+        ? renderDailyPurchaseGroups(data.daily_groups, { showDelete: true, showItemEdit: true })
         : renderEmpty("bar-chart-3", "Kayıt bulunamadı", "Filtrelere uygun harcama geçmişi yok.")}
     `;
     renderIcons();
@@ -755,7 +851,7 @@ window.Views = (() => {
       clearTimeout(timer);
       timer = setTimeout(apply, 300);
     };
-    bindDeletePurchases(container, ctx);
+    bindPurchaseActions(container, ctx, data.purchases);
   }
 
   // ==================== 6. KİŞİLER ====================
@@ -1066,7 +1162,7 @@ window.Views = (() => {
       : `<div class="muted" style="font-size:13.5px;">Bekleyen ödeme bulunmuyor.</div>`;
 
     const recentHtml = data.recent_purchases.length
-      ? data.recent_purchases.map((p) => purchaseCardHtml(p, { showDelete: false })).join("")
+      ? data.recent_purchases.map((p) => purchaseCardHtml(p, { showDelete: false, showItemEdit: false })).join("")
       : `<div class="muted" style="font-size:13.5px;">Bu kişi henüz bir harcama kaydetmemiş.</div>`;
 
     container.innerHTML = `

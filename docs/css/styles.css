@@ -1699,6 +1699,123 @@ button {
   margin-top: 1px;
 }
 
+/* ==================== Daily Grouping & Edge Item Edit ==================== */
+.day-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.day-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.day-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 13px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  flex-wrap: wrap;
+}
+
+.day-group-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.day-group-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.day-group-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.day-group-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.day-total-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.purchase-item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(117, 197, 208, 0.08);
+}
+
+.purchase-item-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.purchase-item-row:first-child {
+  padding-top: 0;
+}
+
+.purchase-item-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.item-edge-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  color: var(--text-muted);
+  background: transparent;
+  transition: background 0.14s ease, color 0.14s ease;
+  flex-shrink: 0;
+}
+
+.item-edge-edit:hover,
+.item-edge-edit:active {
+  background: var(--bg-secondary);
+  color: var(--accent-secondary);
+}
+
+.item-edge-edit svg {
+  width: 14px;
+  height: 14px;
+}
+
+.purchase-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 /* ==================== Tablet & Desktop ==================== */
 @media (min-width: 640px) {
   .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }

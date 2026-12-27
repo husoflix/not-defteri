@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#111820" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2348A6B8'/%3E%3Cpath d='M20 18h24a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4V22a4 4 0 0 1 4-4zm6 10h12m-12 8h16m-16 8h10' stroke='%23111820' stroke-width='4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E" />
+  <title>Ortak Not Defterimiz</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+  <script src="./vendor/lucide.min.js" defer></script>
+</head>
+<body>
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Auth / Profile Picker Screen -->
+  <section id="auth-screen" class="auth-screen hidden">
+    <div class="auth-container">
+      <div class="auth-brand">
+        <div class="brand-mark">
+          <i data-lucide="notebook-pen"></i>
+        </div>
+        <h1 class="auth-title">Ortak Not Defterimiz</h1>
+        <p class="auth-subtitle">Devam etmek için kendi profilini seç.</p>
+      </div>
+
+      <div id="auth-group-badge" class="auth-group-pill hidden">
+        <i data-lucide="users"></i>
+        <span id="auth-group-name">Ortak Not Defterimiz</span>
+      </div>
+
+      <div id="auth-profiles-list" class="profile-grid">
+        <div class="loading-block">
+          <div class="spinner"></div>
+          <span>Profiller yükleniyor...</span>
+        </div>
+      </div>
+
+      <div class="auth-actions">
+        <button type="button" class="btn-link" id="btn-toggle-join">
+          <i data-lucide="user-plus"></i>
+          <span>Davet Kodu ile Gruba Katıl</span>
+        </button>
+        <button type="button" class="btn-link" id="btn-toggle-create-group">
+          <i data-lucide="folder-plus"></i>
+          <span>Yeni Grup Oluştur</span>
+        </button>
+        <button type="button" class="btn-link hidden" id="btn-back-default-group">
+          <i data-lucide="arrow-left"></i>
+          <span>Varsayılan Gruba Dön</span>
+        </button>
+      </div>
+
+      <div id="auth-secondary-panel" class="auth-secondary-panel hidden"></div>
+    </div>
+  </section>
+
+  <!-- Main App Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Mobile Drawer Backdrop -->
+    <div id="drawer-backdrop" class="drawer-backdrop"></div>
+
+    <!-- Left Navigation Drawer / Desktop Sidebar -->
+    <aside id="nav-drawer" class="nav-drawer" aria-label="Ana menü">
+      <div class="drawer-header">
+        <div class="drawer-brand">
+          <div class="brand-mark sm">
+            <i data-lucide="notebook-pen"></i>
+          </div>
+          <div class="drawer-brand-text">
+            <span id="sidebar-group-name" class="drawer-group-name">Ortak Not Defterimiz</span>
+            <span class="drawer-sync-status">
+              <span id="sync-dot" class="sync-dot"></span>
+              <span id="sync-label">Canlı senkron</span>
+            </span>
+          </div>
+        </div>
+        <button type="button" id="btn-close-drawer" class="icon-btn mobile-only" aria-label="Menüyü kapat">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <nav class="drawer-nav">
+        <button type="button" class="nav-item" data-view="home">
+          <i data-lucide="home"></i>
+          <span>Ana Sayfa</span>
+        </button>
+        <button type="button" class="nav-item" data-view="shopping">
+          <i data-lucide="shopping-cart"></i>
+          <span>Alınacaklar</span>
+          <span id="nav-badge-shopping" class="nav-badge hidden">0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="purchased">
+          <i data-lucide="package-check"></i>
+          <span>Alınmışlar</span>
+        </button>
+        <button type="button" class="nav-item" data-view="debts">
+          <i data-lucide="wallet"></i>
+          <span>Ödenecekler</span>
+        </button>
+        <button type="button" class="nav-item" data-view="history">
+          <i data-lucide="bar-chart-3"></i>
+          <span>Harcama Geçmişi</span>
+        </button>
+        <button type="button" class="nav-item" data-view="members">
+          <i data-lucide="users"></i>
+          <span>Kişiler</span>
+        </button>
+        <button type="button" class="nav-item" data-view="settings">
+          <i data-lucide="settings"></i>
+          <span>Ayarlar</span>
+        </button>
+
+        <div class="nav-divider"></div>
+
+        <button type="button" class="nav-item" data-view="notes">
+          <i data-lucide="sticky-note"></i>
+          <span>Ortak Notlar</span>
+        </button>
+        <button type="button" class="nav-item" data-view="profile">
+          <i data-lucide="user-circle"></i>
+          <span>Profilim</span>
+        </button>
+      </nav>
+
+      <div class="drawer-footer">
+        <button type="button" id="btn-switch-profile-drawer" class="btn-switch-profile">
+          <i data-lucide="log-out"></i>
+          <span>Profil Değiştir</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="main-column">
+      <!-- Sticky Top Header -->
+      <header class="top-header">
+        <div class="top-header-left">
+          <button type="button" id="btn-open-drawer" class="icon-btn mobile-only" aria-label="Menüyü aç">
+            <i data-lucide="menu"></i>
+          </button>
+          <h1 id="page-title" class="page-title">Ana Sayfa</h1>
+        </div>
+        <div class="top-header-right">
+          <button type="button" id="btn-header-profile" class="header-user-pill" aria-label="Profilim">
+            <span id="header-avatar" class="avatar xs">H</span>
+            <span id="header-username" class="header-username">Hüseyin</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Scrollable View Container -->
+      <main id="view-container" class="view-container"></main>
+
+      <!-- Floating Checked-Items Bar (Shopping view only) -->
+      <div id="checked-action-bar" class="checked-action-bar hidden">
+        <div class="checked-action-info">
+          <i data-lucide="check-circle-2"></i>
+          <span id="checked-action-text">0 ürün seçildi</span>
+        </div>
+        <button type="button" id="btn-complete-checked" class="btn btn-primary">
+          Alışverişi Tamamla
+        </button>
+      </div>
+
+      <!-- Mobile Bottom Navigation -->
+      <nav class="bottom-nav mobile-only" aria-label="Alt navigasyon">
+        <button type="button" class="bottom-nav-item" data-view="home">
+          <i data-lucide="home"></i>
+          <span>Ana Sayfa</span>
+        </button>
+        <button type="button" class="bottom-nav-item" data-view="shopping">
+          <i data-lucide="shopping-cart"></i>
+          <span>Alınacak</span>
+          <span id="bottom-badge-shopping" class="bottom-badge hidden">0</span>
+        </button>
+        <button type="button" class="bottom-nav-item" data-view="purchased">
+          <i data-lucide="package-check"></i>
+          <span>Alınmış</span>
+        </button>
+        <button type="button" class="bottom-nav-item" data-view="debts">
+          <i data-lucide="wallet"></i>
+          <span>Ödenecek</span>
+        </button>
+        <button type="button" class="bottom-nav-item" data-view="notes">
+          <i data-lucide="sticky-note"></i>
+          <span>Notlar</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- Modal Root -->
+  <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true">
+    <div id="modal-backdrop" class="modal-backdrop"></div>
+    <div id="modal-sheet" class="modal-sheet"></div>
+  </div>
+
+  <!-- App Scripts -->
+  <script src="./config.js"></script>
+  <script src="./js/utils.js"></script>
+  <script src="./js/api.js"></script>
+  <script src="./js/modals.js"></script>
+  <script src="./js/views.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

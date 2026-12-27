@@ -182,6 +182,7 @@
     try {
       await window.API.post("/api/auth/logout");
     } catch {}
+    window.API.clearSessionToken();
     state.user = null;
     state.currentView = "home";
     state.viewingProfileId = null;
@@ -196,7 +197,7 @@
     const secPanel = document.getElementById("auth-secondary-panel");
     secPanel.classList.add("hidden");
 
-    listEl.innerHTML = `<div class="loading-block"><div class="spinner"></div><span>Profiller yükleniyor...</span></div>`;
+    listEl.innerHTML = `<div class="loading-block"><div class="spinner"></div><span>Profiller yükleniyor...</span><span class="muted" style="font-size:12px;">İlk bağlantıda sunucunun uyanması birkaç saniye sürebilir.</span></div>`;
     try {
       const qs = inviteCode ? `?invite_code=${encodeURIComponent(inviteCode)}` : "";
       const data = await window.API.get(`/api/auth/profiles${qs}`);
@@ -242,6 +243,7 @@
               group_id: groupId,
               pin,
             });
+            if (res.token) window.API.setSessionToken(res.token);
             state.user = res.user;
             state.group = res.group;
             state.currentView = "home";
@@ -308,6 +310,7 @@
           invite_code: document.getElementById("jg-code").value.trim(),
           name: document.getElementById("jg-name").value.trim(),
         });
+        if (res.token) window.API.setSessionToken(res.token);
         state.user = res.user;
         state.group = res.group;
         showToast(`${res.group.name} grubuna katıldın!`, "success");
@@ -345,6 +348,7 @@
           group_name: document.getElementById("cg-name").value.trim(),
           member_names: members,
         });
+        if (res.token) window.API.setSessionToken(res.token);
         state.user = res.user;
         state.group = res.group;
         showToast("Yeni grup oluşturuldu!", "success");
@@ -375,7 +379,11 @@
     document.getElementById("btn-back-default-group").onclick = () => loadAuthProfiles(null);
 
     window.API.setUnauthorizedHandler(() => {
+      const hadUser = Boolean(state.user);
       state.user = null;
+      if (hadUser) {
+        showToast("Oturum doğrulaması yenilenmeli. Lütfen profilini seç.", "error");
+      }
       showAuthScreen(null);
     });
 
@@ -395,6 +403,7 @@
             syncCurrentUser().catch(() => {});
           }
           const relevant =
+            eventType === "poll_refresh" ||
             eventType === "members_updated" ||
             (eventType === "shopping_updated" && ["home", "shopping"].includes(state.currentView)) ||
             (eventType === "purchases_updated" && ["home", "purchased", "history", "debts", "profile"].includes(state.currentView)) ||
